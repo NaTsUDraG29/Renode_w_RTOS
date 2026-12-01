@@ -1,0 +1,12 @@
+# =============================================================================
+# Interactive Renode Console Simulation Script (USART2 attached to terminal)
+# =============================================================================
+
+mach create "stm32f446ze_hal_rtos"
+machine LoadPlatformDescription $ORIGIN/stm32f446ze.repl
+
+emulation CreateUartPtyTerminal "term" "/tmp/renode_uart2" true
+showAnalyzer sysbus.usart2
+
+sysbus LoadELF $ORIGIN/../build/debug/firmware.elf
+start

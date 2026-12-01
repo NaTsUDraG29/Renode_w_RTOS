@@ -1,0 +1,15 @@
+# =============================================================================
+# Headless Renode Verification Script (HAL + BSP + FreeRTOS Backbone)
+# =============================================================================
+
+mach create "stm32f446ze_test"
+machine LoadPlatformDescription $ORIGIN/stm32f446ze.repl
+
+sysbus.usart2 CreateFileBackend $ORIGIN/../build/debug/uart2_out.txt true
+
+sysbus LoadELF $ORIGIN/../build/debug/firmware.elf
+
+# Run for 2.2 seconds of simulated time to observe boot banner + multiple FreeRTOS ticks/tasks
+emulation RunFor "00:00:02.200"
+
+quit

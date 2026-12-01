@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+out/
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Simulation output logs
+*.log
+uart2_out.txt
