@@ -17,7 +17,8 @@ extern "C" {
 typedef enum {
     RTOS_OK = 0,
     RTOS_ERR_INIT,
-    RTOS_ERR_MEM
+    RTOS_ERR_MEM,
+    RTOS_ERR_PARAM
 } rtos_status_t;
 
 /**

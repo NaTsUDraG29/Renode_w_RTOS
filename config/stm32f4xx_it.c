@@ -5,6 +5,7 @@
 
 #include "stm32f4xx_it.h"
 #include "stm32f4xx_hal.h"
+#include "bsp_encoder.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -55,4 +56,14 @@ void SysTick_Handler(void)
 void TIM6_DAC_IRQHandler(void)
 {
     HAL_TIM_IRQHandler(&g_hal_timebase_tim);
+}
+
+void TIM1_UP_TIM10_IRQHandler(void)
+{
+    BSP_Encoder_UpIrqHandler();
+}
+
+void TIM1_CC_IRQHandler(void)
+{
+    BSP_Encoder_CcIrqHandler();
 }

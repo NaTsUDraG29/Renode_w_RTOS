@@ -70,11 +70,15 @@ gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x40020400, +0x400>
 
 gpioPortC: GPIOPort.STM32_GPIOPort @ sysbus <0x40020800, +0x400>
     numberOfAFs: 16
-    [0-15] -> exti@[0-15]
+    [0-3] -> exti@[0-3]
+    4 -> spi2Mux@0
+    [5-15] -> exti@[5-15]
 
 gpioPortD: GPIOPort.STM32_GPIOPort @ sysbus <0x40020C00, +0x400>
     numberOfAFs: 16
     [0-15] -> exti@[0-15]
+    init:
+        OnGPIO 10 true
 
 gpioPortE: GPIOPort.STM32_GPIOPort @ sysbus <0x40021000, +0x400>
     numberOfAFs: 16
@@ -113,11 +117,10 @@ uart5: UART.STM32_UART @ sysbus <0x40005000, +0x100>
 usart6: UART.STM32_UART @ sysbus <0x40011400, +0x100>
     -> nvic@71
 
-// Timers (TIM6 dedicated to HAL 1ms timebase; TIM1-5, TIM7 available for BSP PWM/sampling)
-timer1: Timers.STM32_Timer @ sysbus 0x40010000
-    -> nvic@25
-    frequency: 16000000
-    initialLimit: 0xFFFF
+// TIM1: Virtual DC Motor + 4x Quadrature Encoder Plant (UP -> nvic@25, CC -> nvic@27)
+timer1: Timers.MotorEncoderPlant @ sysbus 0x40010000
+    UpdateIRQ -> nvic@25
+    CcIRQ -> nvic@27
 
 timer2: Timers.STM32_Timer @ sysbus 0x40000000
     -> nvic@28
@@ -149,6 +152,31 @@ timer7: Timers.STM32_Timer @ sysbus 0x40001400
     frequency: 16000000
     initialLimit: 0xFFFF
 
+timer8: Timers.STM32_Timer @ sysbus 0x40010400
+    -> nvic@44
+    frequency: 16000000
+    initialLimit: 0xFFFF
+
+timer9: Timers.STM32_Timer @ sysbus 0x40014000
+    -> nvic@24
+    frequency: 16000000
+    initialLimit: 0xFFFF
+
+timer11: Timers.STM32_Timer @ sysbus 0x40014800
+    -> nvic@26
+    frequency: 16000000
+    initialLimit: 0xFFFF
+
+timer12: Timers.STM32_Timer @ sysbus 0x40001800
+    -> nvic@43
+    frequency: 16000000
+    initialLimit: 0xFFFF
+
+timer13: Timers.STM32_Timer @ sysbus 0x40001C00
+    -> nvic@44
+    frequency: 16000000
+    initialLimit: 0xFFFF
+
 // SPI Peripherals
 spi1: SPI.STM32SPI @ sysbus 0x40013000
     IRQ -> nvic@35
@@ -156,6 +184,12 @@ spi1: SPI.STM32SPI @ sysbus 0x40013000
 
 spi2: SPI.STM32SPI @ sysbus 0x40003800
     IRQ -> nvic@36
+
+spi2Mux: SPI.SPIMultiplexer @ spi2
+    init:
+        SetActiveLow 0
+
+loadCell: Sensors.LoadCellSpiPlant @ spi2Mux 0
 
 spi3: SPI.STM32SPI @ sysbus 0x40003C00
     IRQ -> nvic@51

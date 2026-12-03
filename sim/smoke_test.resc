@@ -1,6 +1,9 @@
 # =============================================================================
-# Headless Renode Verification Script (HAL + BSP + FreeRTOS Backbone)
+# Headless Renode Verification Script (Closed-Loop Dispenser: LoadCell + Motor)
 # =============================================================================
+
+include $ORIGIN/LoadCellSpiPlant.cs
+include $ORIGIN/MotorEncoderPlant.cs
 
 mach create "stm32f446ze_test"
 machine LoadPlatformDescription $ORIGIN/stm32f446ze.repl
@@ -9,7 +12,7 @@ sysbus.usart2 CreateFileBackend $ORIGIN/../build/debug/uart2_out.txt true
 
 sysbus LoadELF $ORIGIN/../build/debug/firmware.elf
 
-# Run for 2.2 seconds of simulated time to observe boot banner + multiple FreeRTOS ticks/tasks
-emulation RunFor "00:00:02.200"
+# Run 8.5s simulated time: Phase 1 (2-rev Position Move) + Phase 2 (100g Speed-Controlled Dispense)
+emulation RunFor "00:00:08.500"
 
 quit

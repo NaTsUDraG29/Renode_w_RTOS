@@ -97,13 +97,30 @@ target_link_libraries(freertos_kernel PUBLIC stm32f4_hal)
 target_compile_options(freertos_kernel PRIVATE ${COMMON_C_FLAGS} -w)
 
 # ------------------------------------------------------------------------------
+# 2.5 Utils Layer: Fixed-Point Math & PID (OS-Agnostic)
+# ------------------------------------------------------------------------------
+add_library(utils STATIC
+    utils/src/pid_vel.c
+)
+
+target_include_directories(utils PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/utils/inc
+)
+
+target_compile_options(utils PRIVATE ${COMMON_C_FLAGS} ${PROJECT_C_WARNINGS})
+
+# ------------------------------------------------------------------------------
 # 3. BSP Layer: Board Support Package (Hardware/Pin/Bus/Sensor Abstraction)
 #    Strictly OS-agnostic: depends only on CMSIS + HAL.
 # ------------------------------------------------------------------------------
 add_library(bsp STATIC
     bsp/src/bsp.c
     bsp/src/bsp_clock.c
+    bsp/src/bsp_encoder.c
     bsp/src/bsp_led.c
+    bsp/src/bsp_loadcell.c
+    bsp/src/bsp_motor_drive.c
+    bsp/src/bsp_timebase.c
     bsp/src/bsp_uart.c
 )
 
@@ -140,6 +157,8 @@ add_executable(firmware.elf
     config/syscalls.c
     app/src/main.c
     app/src/app_main.c
+    app/src/app_motor.c
+    app/src/app_dispenser.c
 )
 
 target_include_directories(firmware.elf PRIVATE
@@ -150,6 +169,7 @@ target_include_directories(firmware.elf PRIVATE
 target_link_libraries(firmware.elf PRIVATE
     os_layer
     bsp
+    utils
     freertos_kernel
     stm32f4_hal
 )

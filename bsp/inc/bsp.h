@@ -18,7 +18,8 @@ typedef enum {
     BSP_ERR_PARAM,
     BSP_ERR_HAL,
     BSP_ERR_TIMEOUT,
-    BSP_ERR_NOT_INIT
+    BSP_ERR_NOT_INIT,
+    BSP_ERR_INVALID_STATE
 } bsp_status_t;
 
 /**

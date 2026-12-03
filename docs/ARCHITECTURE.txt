@@ -1,0 +1,54 @@
+================================================================================
+FIRMWARE ARCHITECTURE OVERVIEW
+Target: STM32F446ZET6 (ARM Cortex-M4F, 512 KB Flash, 128 KB SRAM)
+================================================================================
+
+
+1. LAYER STACK & DEPENDENCY RULES
+---------------------------------
+Code is split into five clean layers, enforced by CMake targets:
+
+  [ Application Layer: app/ ]
+    - Minimal main.c (HAL_Init -> BSP_Init -> RTOS_Init -> RTOS_Start)
+    - Application tasks, state machines, PID control, sensor fusion
+         |
+         +--> uses [ OS Layer: os/ ]
+         |           - FreeRTOS hooks, priority bands, RTOS_Log() mutex
+         |           - Wraps [ Middleware: middlewares/FreeRTOS/ ]
+         |
+         +--> uses [ BSP Layer: bsp/ ]
+                     - Board hardware facade (pins, clocks, LED, UART, sensors)
+                     - Strictly OS-agnostic (NO FreeRTOS headers allowed)
+                     - Uses [ Vendor Layer: drivers/ ] (ST CMSIS + STM32F4 HAL)
+
+
+Strict CMake Rules:
+  1. drivers/ (stm32f4_hal)   : Knows only config/stm32f4xx_hal_conf.h.
+  2. bsp/     (bsp)           : Links only stm32f4_hal. Never includes FreeRTOS.
+  3. os/      (os_layer)      : Links freertos_kernel and bsp.
+  4. app/     (firmware.elf)  : Links everything above. Strict warnings enabled
+                                (-Wall -Wextra -Werror -Wshadow -Wundef).
+
+
+2. BOOT SEQUENCE
+----------------
+  1. Reset_Handler (startup/startup_stm32f446xx.s)
+       Copies .data from Flash to SRAM, zeros .bss, calls SystemInit()
+       (enables Cortex-M4 FPU CP10/CP11 and sets VTOR), then calls main().
+
+  2. HAL_Init() (app/src/main.c)
+       Enables Flash prefetch/caches, calls HAL_MspInit() (sets NVIC Priority
+       Group 4), and starts TIM6 as the 1 ms ST HAL timebase.
+
+  3. BSP_Init() (bsp/src/bsp.c)
+       Configures RCC clocks (16 MHz HSI default, or 84 MHz PLL), initializes
+       status LED (PB0) and console UART (USART2, PA2/PA3, 115200 8N1).
+
+  4. RTOS_Init() (os/src/rtos_app.c)
+       Creates the UART logging mutex and calls APP_Init() to create initial
+       FreeRTOS tasks.
+
+  5. RTOS_Start() (os/src/rtos_app.c)
+       Prints the startup banner and calls vTaskStartScheduler(). From this
+       point on, FreeRTOS schedules tasks using SysTick, PendSV, and SVC.
+================================================================================

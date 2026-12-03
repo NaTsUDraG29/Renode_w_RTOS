@@ -1,0 +1,160 @@
+================================================================================
+FREERTOS CONFIGURATION REFERENCE
+File: config/FreeRTOSConfig.h
+Target: STM32F446ZET6 (ARM Cortex-M4F) | FreeRTOS Kernel v10.3.1
+================================================================================
+
+
+1. SCHEDULER & TIMING
+---------------------
+  configUSE_PREEMPTION = 1
+      Preemptive scheduler. A higher-priority task that becomes ready
+      immediately interrupts a lower-priority running task.
+
+  configUSE_PORT_OPTIMISED_TASK_SELECTION = 1
+      Uses the Cortex-M4 CLZ (Count Leading Zeros) instruction to pick the
+      highest-priority ready task in O(1) constant time.
+
+  configUSE_TICKLESS_IDLE = 0
+      Continuous 1 ms SysTick. Keeps timing predictable during simulation and
+      real-time control loops.
+
+  configCPU_CLOCK_HZ = SystemCoreClock
+      Reads the CMSIS SystemCoreClock variable (16,000,000 Hz default HSI, or
+      84,000,000 Hz when PLL is enabled in bsp_clock.h).
+
+  configTICK_RATE_HZ = 1000
+      RTOS tick runs at 1000 Hz (1 tick = 1 millisecond).
+
+  configMAX_PRIORITIES = 8
+      Valid task priorities are 0 (Idle) through 7.
+      See os/inc/rtos_app.h for the standard priority bands.
+
+  configMINIMAL_STACK_SIZE = 128 words (512 bytes)
+      Stack size given to the Idle task (1 word = 4 bytes on Cortex-M4).
+
+  configMAX_TASK_NAME_LEN = 16
+      Maximum characters for task names (including null terminator).
+
+  configUSE_16_BIT_TICKS = 0
+      Uses a 32-bit tick counter (wraps after ~49.7 days at 1 kHz).
+
+  configIDLE_SHOULD_YIELD = 1
+      Idle task yields right away if another priority-0 task is ready.
+
+  configUSE_TIME_SLICING = 1
+      Equal-priority ready tasks share CPU time in 1 ms slices.
+
+
+2. MEMORY ALLOCATION (heap_4)
+-----------------------------
+  configSUPPORT_STATIC_ALLOCATION = 1
+      Allows creating tasks, queues, and mutexes with compile-time static
+      arrays (xTaskCreateStatic, etc.). Used by Idle task, Timer task,
+      UART mutex, and heartbeat_task.
+
+  configSUPPORT_DYNAMIC_ALLOCATION = 1
+      Allows pvPortMalloc() / vPortFree() using heap_4.c (coalesces adjacent
+      free blocks to reduce fragmentation).
+
+  configTOTAL_HEAP_SIZE = 32 * 1024 (32 KB)
+      Total dynamic FreeRTOS heap size reserved out of the 128 KB SRAM.
+
+  configAPPLICATION_ALLOCATED_HEAP = 0
+      heap_4.c places the 32 KB ucHeap array automatically in .bss.
+
+  Note: heap_4 initializes xFreeBytesRemaining lazily on the first call to
+  pvPortMalloc(). RTOS_Start() does a 1-byte alloc/free probe before starting
+  the scheduler so xPortGetFreeHeapSize() reports ~32760 B right away.
+
+
+3. SYNCHRONIZATION & INTER-TASK COMMUNICATION
+---------------------------------------------
+  configUSE_TASK_NOTIFICATIONS = 1
+      Fast, lightweight signal sent directly to a task (great for ISR wakeups).
+
+  configUSE_MUTEXES = 1
+      Mutexes with priority inheritance (used by RTOS_Log() for UART access).
+
+  configUSE_RECURSIVE_MUTEXES = 1
+      Allows the same task to take a mutex multiple times safely.
+
+  configUSE_COUNTING_SEMAPHORES = 1
+      Counting semaphores for tracking multiple events or resource slots.
+
+  configQUEUE_REGISTRY_SIZE = 8
+      Allows naming up to 8 queues/semaphores for kernel-aware debugging.
+
+
+4. HOOKS & SAFETY DIAGNOSTICS (Implemented in os/src/rtos_hooks.c)
+--------------------------------------------------------------------
+  configUSE_IDLE_HOOK = 1
+      Runs vApplicationIdleHook() whenever no task is ready; executes __WFI()
+      to sleep the CPU until the next interrupt.
+
+  configUSE_TICK_HOOK = 0
+      Disabled.
+
+  configUSE_MALLOC_FAILED_HOOK = 1
+      Calls vApplicationMallocFailedHook() if pvPortMalloc() runs out of heap.
+      Disables interrupts, prints an error over UART, and halts.
+
+  configCHECK_FOR_STACK_OVERFLOW = 2
+      Method 2: writes a known canary pattern to the end of each task stack
+      and checks it on every context switch. Traps in
+      vApplicationStackOverflowHook() if corrupted.
+
+  configUSE_TRACE_FACILITY = 1
+  configUSE_STATS_FORMATTING_FUNCTIONS = 1
+      Enables vTaskList() and stack/state inspection helpers.
+
+  configGENERATE_RUN_TIME_STATS = 0
+      Disabled for now. Can be enabled later with a free timer (e.g. TIM5)
+      to measure exact CPU % per task.
+
+  configRECORD_STACK_HIGH_ADDRESS = 1
+      Stores stack end address in each TCB for debugger inspection.
+
+  configASSERT(x)
+      Active. Calls rtos_assert_failed(__FILE__, __LINE__), disables
+      interrupts, prints the file and line over UART, and halts.
+
+
+5. SOFTWARE TIMERS
+------------------
+  configUSE_TIMERS = 1
+      Enables the FreeRTOS Timer Service task ("Tmr Svc").
+
+  configTIMER_TASK_PRIORITY = 6
+      Higher than application tasks (1..5) so timer callbacks run promptly.
+
+  configTIMER_QUEUE_LENGTH = 10
+      Holds up to 10 pending timer commands.
+
+  configTIMER_TASK_STACK_DEPTH = 256 words (1024 bytes)
+      Statically allocated in os/src/rtos_hooks.c.
+
+
+6. CORTEX-M4F INTERRUPT PRIORITIES & TIMEBASE SPLIT
+---------------------------------------------------
+  NVIC Priority Bits (configPRIO_BITS) = 4
+      16 hardware preemption priority levels: 0 (highest) to 15 (lowest).
+      stm32f4xx_hal_msp.c sets NVIC_PRIORITYGROUP_4 (4 preemption, 0 sub).
+
+  configLIBRARY_LOWEST_INTERRUPT_PRIORITY = 15
+      Used by PendSV and SysTick so context switches never block hardware ISRs.
+
+  configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY = 5
+      CRITICAL RULE FOR ISRs:
+        - Priorities 0..4 : NEVER masked by FreeRTOS. Must NEVER call any
+                            FreeRTOS *FromISR() function.
+        - Priorities 5..15: Safe to call xQueueSendFromISR(),
+                            vTaskNotifyGiveFromISR(), etc.
+
+  Timer Split:
+    - SysTick : Owned by FreeRTOS (1000 Hz). Dispatched from SysTick_Handler
+                in config/stm32f4xx_it.c once the scheduler is started.
+    - TIM6    : Owned by ST HAL (1000 Hz). Drives HAL_IncTick() in
+                config/stm32f4xx_hal_timebase_tim.c so HAL timeouts never
+                conflict with FreeRTOS SysTick.
+================================================================================

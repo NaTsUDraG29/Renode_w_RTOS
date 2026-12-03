@@ -1,0 +1,154 @@
+================================================================================
+REFERENCE MOTOR CONTROLLER ARCHITECTURE & PORTING GUIDE
+Reference MCU: GD32F303VG (120 MHz, QP/C + FreeRTOS)
+Target MCU   : STM32F446ZET6 (ST HAL + BSP + FreeRTOS + Renode)
+================================================================================
+
+
+1. CORE IDEA: WHY THERE IS NO MOTOR CURRENT ADC
+-----------------------------------------------
+In many motor drives, the MCU reads motor current with an ADC at 20-40 kHz
+and switches the H-bridge directly. This reference design works differently:
+
+  - It uses constant-current-regulated motor drivers (Rohm BD62220 or a
+    discrete chopper stage).
+  - The MCU only sends:
+      1) Direction logic pins (INA / INB, or EN / DIR)
+      2) A 40 kHz PWM signal on the driver's Vref pin.
+  - That Vref PWM acts as a target current limit (I_ref). The driver chip
+    itself measures motor current across a sense resistor and chops the bridge
+    internally in hardware at 20-40 kHz.
+  - Because the hardware handles fast current regulation, the MCU only needs
+    to run slower outer Position and Speed loops at 200 Hz (every 5 ms).
+  - Note: motor_get_current() returns the commanded target current (I_ref)
+    produced by the speed PID, NOT an ADC measurement.
+
+
+2. SIGNAL FLOW (200 Hz / Every 5 ms)
+------------------------------------
+  Position Target (theta_ref)
+       |
+       v
+  [ Position P Gain ]  --> clamps output to +/- JogSpeed
+       |
+       v
+  [ Accel Slew Limiter ] --> ramps speed slowly while far from target;
+       |                     bypassed near target so P gain lands smoothly
+       v
+  [ Speed PID (Incremental) ] --> computes target current I_ref
+       |
+       v
+  [ Current-to-Duty Stage ] --> reversal guard + deadband offset -> 40 kHz PWM
+
+
+3. DRIVER HARDWARE STAGES
+-------------------------
+  A. Rohm BD62220 (Motors 1 to 4 - bidirectional):
+     - Controlled by INA, INB GPIO pins + 40 kHz Vref PWM.
+     - Shared ROHM_PS pin driven HIGH at boot to wake the drivers.
+     - Shared DIN_ROHM_FAIL fault pin polled every 2 ms.
+     - A 200 us delay is inserted between toggling INA and INB.
+
+  B. Discrete Chopper (Motor 5 bidirectional, Motor 6 unidirectional):
+     - Controlled by active-low EN (+ DIR on M5) + 40 kHz Vref PWM.
+     - Shared 20 kHz chopper clock (2 us blanking pulse) on a dedicated timer.
+
+  C. Safety Checks in Driver Layer:
+     - Reversal Guard: If commanded current flips sign while non-zero
+       (prev * new < 0), duty is forced to 0 and an error is returned.
+     - Deadband Offset: Adds a fixed offset to PWM duty so small current
+       commands overcome bridge/motor deadzone.
+
+
+4. ENCODER SPEED & POSITION MEASUREMENT
+---------------------------------------
+  Why simple pulse counting fails at low CPR (48 to 100 CPR):
+    A 96 CPR quadrature encoder produces 384 edges per revolution. At 1 rev/s
+    (60 RPM), only 1.92 edges arrive in a 5 ms control period. Counting 1 vs 2
+    edges creates a 50% speed measurement error.
+
+  How the reference repo solves it (Adaptive Reciprocal Measurement):
+    1) A hardware timer counts encoder edges:
+       - 2CH Quadrature (M1..M4): Timer counts rising & falling edges on both
+         channels (4x decoding). Hardware sets up/down direction automatically.
+       - 1CH Single-Channel (M5..M6): Timer counts rising edges on 1 pin.
+         Software manually sets up/down direction on every control tick.
+       - Timer Auto-Reload (ARR) = N - 1. On every N edges, the Update (UP)
+         interrupt adds/subtracts N to a 32-bit software counter (s32_count).
+         Total position = s32_count + TIM_CNT.
+
+    2) Instead of counting edges per 5 ms, it measures high-resolution
+       stopwatch ticks elapsed across N edges:
+
+         speed (rad/s) = (2 * pi * stopwatch_hz) / (edges_per_rev * ticks_per_edge)
+
+    3) Adaptive N (keeps interrupt rate between 1 kHz and 3 kHz):
+       - If time between interrupts is too short (< 0.333 ms, > 3 kHz), N is
+         increased so the CPU is not flooded with interrupts at high RPM.
+       - If time is too long (> 1.0 ms, < 1 kHz), N is reduced down to the
+         minimum (4 for quad, 2 for 1CH) for fast updates at low RPM.
+       - Whenever N changes, the next period sample is skipped to avoid spikes.
+
+    4) Slow-speed decay & stall timeout:
+       - If no edge arrives for >= 10 ms, speed decays smoothly using elapsed
+         silent time since the last edge.
+       - If no edge arrives for 100 ms, EncoderValid clears to 0 and speed = 0.
+
+
+5. CONTROL MATH & STATE MACHINE
+-------------------------------
+  Fixed-Point Q16.16:
+    Numbers are stored in signed 32-bit integers scaled by 65536 (1.0 = 65536).
+    Saturating add/multiply prevents integer wraparound on overflow.
+
+  Incremental (Velocity-Form) Speed PID:
+    u[k] = u[k-1] + A * e[k] + B * e[k-1] + C * e[k-2]
+    Because the output u[k] is clamped directly to [0, max_current] (or
+    [min_current, 0]), integrator windup is prevented automatically.
+
+  Motor States:
+    - STOPPED      : 100 Hz (10 ms) idle encoder position/speed refresh.
+    - POSITION_RUN : 200 Hz (5 ms) Position P + Slew + Speed PID.
+    - OPENLOOP_RUN : Commands raw current or raw duty directly.
+    - STOPPING     : Ramps speed down to 0, zeros current, waits for stop.
+    - RECOVERY     : Drives fixed ~65% duty for N ms to unjam a stall.
+    - ERROR        : Stall Supervisor (runs every 10 ms). If EncoderValid == 0
+                     while |I_ref| >= 75% of max for 200-1000 ms, cuts current
+                     and latches MOTOR_ERROR_STALL.
+
+
+6. PORTING GD32F303VG -> OUR STM32F446ZET6 + RENODE SETUP
+---------------------------------------------------------
+  1) Timer Numbering:
+     GD32 timers are 0-based (TIMER0..13); STM32 timers are 1-based (TIM1..14).
+     Example: GD32 TIMER0 -> STM32 TIM1; GD32 TIMER8 -> STM32 TIM9.
+
+  2) System Timers (Clean Split):
+     The GD32 repo moved FreeRTOS to TIMER5 so it could hijack SysTick as a
+     15 MHz stopwatch. On STM32F446ZET6 we do NOT need to hijack SysTick:
+       - SysTick : Stays with FreeRTOS (1 kHz).
+       - TIM6    : Stays with ST HAL (1 kHz).
+       - TIM2    : Free 32-bit hardware up-counter used as the encoder
+                   stopwatch (no 24-bit wraparound math, zero RTOS conflict).
+
+  3) Pin Conflicts Avoided on STM32F446ZET6:
+     - PA2 / PA3 are used by our USART2 debug console. Motor PWM on TIM9
+       can move cleanly to PE5 / PE6 (AF3_TIM9) on the 144-pin STM32F446ZE.
+     - PB0 is used by our status LED.
+     - PB6 / PB7 (if used for TIM4 encoder) avoids conflict by placing I2C1 on
+       PB8 / PB9.
+
+
+7. STEP-BY-STEP IMPLEMENTATION PLAN (1 AXIS FIRST, THEN SCALE)
+---------------------------------------------------------------
+  Step 1: Q16.16 fixed-point helpers + velocity-form PID + Position P/Slew
+          (verified with unit tests printed over USART2 in Renode).
+  Step 2: BSP drivers for 1 axis (MOTOR_ONE): TIM2 stopwatch, TIM9 40 kHz PWM
+          + INA/INB GPIO, and TIM1 quadrature encoder with adaptive ARR.
+  Step 3: Virtual DC motor + encoder plant in sim/ so Renode closes the loop
+          physically (including stall injection).
+  Step 4: FreeRTOS motor control task + command queue + stall supervisor.
+  Step 5: Scale to remaining axes, SPI load cell, NTC 100k ADC, and run
+          controlled FreeRTOS debugging labs (priority inversion, ISR priority
+          faults, stack overflow, deadlock).
+================================================================================

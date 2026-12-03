@@ -2,6 +2,9 @@
 # Interactive Renode GUI Simulation Script
 # =============================================================================
 
+include $ORIGIN/LoadCellSpiPlant.cs
+include $ORIGIN/MotorEncoderPlant.cs
+
 mach create "stm32f446ze_hal_rtos"
 machine LoadPlatformDescription $ORIGIN/stm32f446ze.repl
 
